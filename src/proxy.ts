@@ -40,27 +40,74 @@ const applyCacheHeaders = (res: NextResponse, request: NextRequest) => {
  *
  * So the check happens here, before anything renders. The body is the app's own
  * prerendered 404 page, fetched once per server instance and memoised.
+ *
+ * Only a real copy of that page is memoised: a 404 response with an HTML body,
+ * not redirected. Anything else (a network error, a timeout, a 5xx, or Vercel
+ * Deployment Protection's login page on a protected preview) gets the plain
+ * fallback for that request, and the fetch is tried again after
+ * NOT_FOUND_RETRY_MS. Before this, the first answer was kept for the life of
+ * the instance, so one failed fetch, or a protected preview, served the wrong
+ * 404 body until the next deploy.
  */
 let notFoundBody: string | null = null
+let notFoundPending: Promise<string | null> | null = null
+let notFoundRetryAt = 0
+
+const NOT_FOUND_RETRY_MS = 60_000
+const NOT_FOUND_TIMEOUT_MS = 5_000
 
 const FALLBACK_404 = "<!doctype html><title>404 — Not Found</title><h1>404 — Not Found</h1>"
 
-const notFoundResponse = async (request: NextRequest) => {
-	if (notFoundBody === null) {
-		try {
-			//A header the proxy can see on the way back in. /_not-found is also
-			//listed in APP_PATHS, but this is a hard stop: without it, a mistake
-			//in that list turns into an infinite fetch loop that hangs the
-			//request rather than failing visibly.
-			const res = await fetch(new URL("/_not-found", request.nextUrl.origin), {
-				headers: { "x-proxy-404-body": "1" },
-			})
-			notFoundBody = await res.text()
-		} catch {
-			notFoundBody = FALLBACK_404
+const fetchNotFoundBody = async (request: NextRequest): Promise<string | null> => {
+	//A header the proxy can see on the way back in. /_not-found is also
+	//listed in APP_PATHS, but this is a hard stop: without it, a mistake
+	//in that list turns into an infinite fetch loop that hangs the
+	//request rather than failing visibly.
+	const headers: Record<string, string> = { "x-proxy-404-body": "1" }
+	//Protected Vercel previews: pass Protection Bypass for Automation when the
+	//project has it, so the self-fetch gets the page instead of the login page.
+	//Without it, a protected preview just serves the fallback (and production,
+	//which isn't protected, is unaffected).
+	const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
+	if (bypass) headers["x-vercel-protection-bypass"] = bypass
+
+	try {
+		const res = await fetch(new URL("/_not-found", request.nextUrl.origin), {
+			headers,
+			redirect: "manual",
+			cache: "no-store",
+			signal: AbortSignal.timeout(NOT_FOUND_TIMEOUT_MS),
+		})
+		const isPage = res.status === 404 && (res.headers.get("content-type") || "").includes("text/html")
+		if (!isPage) {
+			console.warn(`proxy: 404 body fetch returned ${res.status}; serving the fallback, retrying in ${NOT_FOUND_RETRY_MS / 1000}s`)
+			return null
 		}
+		return await res.text()
+	} catch (error) {
+		console.warn(`proxy: 404 body fetch failed (${error}); serving the fallback, retrying in ${NOT_FOUND_RETRY_MS / 1000}s`)
+		return null
 	}
-	return new NextResponse(notFoundBody, {
+}
+
+const getNotFoundBody = async (request: NextRequest): Promise<string> => {
+	if (notFoundBody !== null) return notFoundBody
+	if (Date.now() < notFoundRetryAt) return FALLBACK_404
+	//one fetch at a time: concurrent 404s share it
+	notFoundPending ??= fetchNotFoundBody(request).finally(() => {
+		notFoundPending = null
+	})
+	const body = await notFoundPending
+	if (body === null) {
+		notFoundRetryAt = Date.now() + NOT_FOUND_RETRY_MS
+		return FALLBACK_404
+	}
+	notFoundBody = body
+	return body
+}
+
+const notFoundResponse = async (request: NextRequest) => {
+	return new NextResponse(await getNotFoundBody(request), {
 		status: 404,
 		headers: { "Content-Type": "text/html; charset=utf-8" },
 	})
