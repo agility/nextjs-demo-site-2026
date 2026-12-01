@@ -1,12 +1,11 @@
 import { getPageTemplate } from "@/components/agility-pages"
 import { type PageProps, getAgilityPage } from "@/lib/cms/getAgilityPage"
 import { getAgilityContext } from "@/lib/cms/getAgilityContext"
-import { getSitemapFlat } from "@/lib/cms/getSitemapFlat"
+import { getHomePath, getPrerenderPaths, getSitemapTrail } from "@/lib/cms/getSitemapNode"
 
 import type { Metadata, ResolvingMetadata } from "next"
 
 import { resolveAgilityMetaData } from "@/lib/cms-content/resolveAgilityMetaData"
-import type { SitemapNode } from "@/lib/types/SitemapNode"
 import { notFound, permanentRedirect } from "next/navigation"
 import InlineError from "@/components/InlineError"
 import { locales } from "@/lib/i18n/config"
@@ -16,7 +15,6 @@ import { getHeaderContent } from "@/lib/cms-content/getHeaderContent"
 import { buildPageJsonLd } from "@/lib/seo/buildPageJsonLd"
 import { JsonLd } from "@/lib/seo/JsonLd"
 import type { GeoSitemapFlat } from "@agility/geo"
-import { findHomeNode } from "@/lib/cms/homePage"
 import { localizeUrl } from "@/lib/i18n/localizeUrl"
 
 // NOTE: the `revalidate` and `runtime` route segment configs were removed —
@@ -32,36 +30,17 @@ export async function generateStaticParams() {
 
 	const allPaths: { locale: string; slug: string[] }[] = [];
 
-	// Generate paths for each locale. This goes through the cached getSitemapFlat
-	// primitive rather than building its own SDK client with hand-written fetch
-	// tags, so the build and the render share one cache entry per locale.
-	// Published content only: a build must never bake staging content into
-	// static pages.
+	// Generate paths for each locale: a list of paths from the cached sitemap
+	// index (lib/cms/sitemapIndex.ts), in sitemap order, without folders and
+	// redirects. Published content only: a build must never bake staging content
+	// into static pages. The home node is prerendered at the locale root by
+	// ../page.tsx, and its own path (/home) redirects there, so it is left out.
+	// On a site with thousands of dynamic items, consider prerendering only the
+	// top-level pages here and letting the rest render on first request.
 	for (const locale of locales) {
-		const sitemap = await getSitemapFlat({
-			channelName: process.env.AGILITY_SITEMAP || "website",
-			languageCode: locale,
-			preview: false,
-		}) as { [path: string]: SitemapNode };
-
-		// The home node is prerendered at the locale root by ../page.tsx, and its
-		// own path (/home) redirects there, so it is not prerendered again here.
-		const homePath = findHomeNode(sitemap)?.path;
-
-		const localePaths = Object.values(sitemap)
-			.filter((node) => {
-				if (node.redirect !== null || node.isFolder === true) return false;
-				if (node.path === homePath) return false;
-				return true;
-			})
-			.map((node) => {
-				return {
-					locale,
-					slug: node.path.split("/").slice(1),
-				};
-			});
-
-		allPaths.push(...localePaths);
+		for (const path of await getPrerenderPaths(locale)) {
+			allPaths.push({ locale, slug: path.split("/").slice(1) });
+		}
 	}
 
 	console.log("Pre-rendering", allPaths.length, "static paths across", locales.length, "locales.");
@@ -103,19 +82,22 @@ export default async function Page({ params }: PageProps) {
 	// The header (with the language switcher) is rendered here so it can use the
 	// current page's sitemap node - pageID and, for dynamic pages, contentID -
 	// to resolve the equivalent page when switching locales.
-	const { locale, isPreview, sitemap: channelName } = await getAgilityContext((await params).locale);
-	const [header, sitemap] = await Promise.all([
-		getHeaderContent({ locale, preview: isPreview }),
-		// Same cached call getAgilityPage makes, so this is a cache hit, not a second fetch.
-		getSitemapFlat({ channelName, languageCode: locale, preview: isPreview }),
-	]);
+	const { locale, isPreview } = await getAgilityContext((await params).locale);
 	const node = agilityData.sitemapNode;
+	// Small cached reads, not the whole flat sitemap (lib/cms/getSitemapNode.ts):
+	// the home node's own path, and the nodes on this page's breadcrumb trail.
+	const [header, homePath] = await Promise.all([
+		getHeaderContent({ locale, preview: isPreview }),
+		getHomePath(locale, isPreview),
+	]);
+	const isHome = node.path === homePath;
+	const trail = await getSitemapTrail({ locale, path: isHome ? "/" : node.path, preview: isPreview });
 
 	// The home page is served at the locale root ("/", "/fr"), never at its own
 	// sitemap path. The proxy already redirects /home; this covers any request
 	// that reaches the page without going through it. See lib/cms/homePage.ts.
 	const requestedSlug = ((await params).slug || []).filter((s) => s && !s.startsWith("~~~"));
-	if (requestedSlug.length > 0 && node.path === findHomeNode(sitemap)?.path) {
+	if (requestedSlug.length > 0 && isHome) {
 		const query = new URLSearchParams(globalSearchParams as Record<string, string>).toString();
 		permanentRedirect(localizeUrl("/", locale) + (query ? `?${query}` : ""));
 	}
@@ -125,7 +107,8 @@ export default async function Page({ params }: PageProps) {
 	// BlogPosting). See lib/seo/buildPageJsonLd.ts.
 	const jsonLd = buildPageJsonLd({
 		agilityData,
-		sitemap: sitemap as GeoSitemapFlat,
+		sitemap: trail as GeoSitemapFlat,
+		homePath,
 		locale,
 		siteName: header?.siteName || "Galaxy Tech",
 		logoUrl: header?.logo?.url,

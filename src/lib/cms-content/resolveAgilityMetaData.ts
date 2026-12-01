@@ -7,8 +7,7 @@ import ReactHtmlParser from "html-react-parser"
 import { getContentItem } from "@/lib/cms/getContentItem"
 import { decodeHtmlEntities } from "@/lib/utils"
 import type { JSX } from "react"
-import { getSitemapFlat } from "@/lib/cms/getSitemapFlat"
-import { toPublicPath } from "@/lib/cms/homePage"
+import { toPublicPath } from "@/lib/cms/getSitemapNode"
 import { localizeUrl } from "@/lib/i18n/localizeUrl"
 import { defaultLocale, locales } from "@/lib/i18n/config"
 import { resolveLocaleSwitchUrl } from "@/lib/i18n/resolveLocaleSwitchUrl"
@@ -34,7 +33,7 @@ interface Props {
 	parent: ResolvingMetadata
 }
 
-export const resolveAgilityMetaData = async ({ agilityData, locale, sitemap, parent, isPreview }: Props): Promise<Metadata> => {
+export const resolveAgilityMetaData = async ({ agilityData, locale, parent, isPreview }: Props): Promise<Metadata> => {
 
 
 	const header = await getHeaderContent({ locale })
@@ -154,10 +153,9 @@ export const resolveAgilityMetaData = async ({ agilityData, locale, sitemap, par
 	//NOTE: assumes slugs match across locales. This is an acceptable fallback
 	//since we don't look up the matching localized sitemap node here.
 	//The home node is served at the root ("/", "/fr"), not at its own sitemap
-	//path; toPublicPath maps it (see lib/cms/homePage.ts). Same cached sitemap
-	//call getAgilityPage makes, so this is a cache hit.
-	const sitemapFlat = await getSitemapFlat({ channelName: sitemap, languageCode: locale, preview: isPreview })
-	const path = toPublicPath(agilityData.sitemapNode?.path, sitemapFlat)
+	//path; toPublicPath maps it with a small cached read of the home path
+	//(see lib/cms/getSitemapNode.ts).
+	const path = await toPublicPath(agilityData.sitemapNode?.path, locale, isPreview)
 	//the default locale has no url prefix; every other locale is prefixed with /{locale}
 	const localizedPath = localizeUrl(path, locale)
 

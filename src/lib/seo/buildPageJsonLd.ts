@@ -2,12 +2,17 @@ import { buildJsonLd, type GeoSitemapFlat, type JsonLdDocument } from "@agility/
 import type { AgilityPageProps } from "@agility/nextjs"
 import { localizeUrl } from "@/lib/i18n/localizeUrl"
 import { defaultLocale, type Locale } from "@/lib/i18n/config"
-import { toPublicPath } from "@/lib/cms/homePage"
 import { contentModelMappings } from "./contentModelMappings"
 
 interface BuildPageJsonLdInput {
 	agilityData: AgilityPageProps
+	/**
+	 * The nodes on this page's breadcrumb trail (getSitemapTrail in lib/cms/getSitemapNode.ts). @agility/geo only
+	 * reads the page's ancestors and the page itself, so the whole flat sitemap isn't needed.
+	 */
 	sitemap: GeoSitemapFlat
+	/** The home node's own sitemap path (getHomePath); the home page's public path is "/". */
+	homePath: string | null
 	locale: Locale
 	siteName: string
 	logoUrl?: string
@@ -26,7 +31,7 @@ interface BuildPageJsonLdInput {
  * Components that need their own block (FAQ, pricing) reference these nodes by
  * `@id`, so a crawler still resolves everything into one entity graph.
  */
-export function buildPageJsonLd({ agilityData, sitemap, locale, siteName, logoUrl }: BuildPageJsonLdInput): JsonLdDocument | null {
+export function buildPageJsonLd({ agilityData, sitemap, homePath, locale, siteName, logoUrl }: BuildPageJsonLdInput): JsonLdDocument | null {
 	const { page, dynamicPageItem, sitemapNode } = agilityData
 	if (!page || !sitemapNode) return null
 
@@ -34,7 +39,7 @@ export function buildPageJsonLd({ agilityData, sitemap, locale, siteName, logoUr
 	// Public URLs carry a locale prefix for non-default locales; the sitemap paths don't.
 	// The home node is served at the root, so its public path is "/" (see lib/cms/homePage.ts).
 	const localeBase = locale === defaultLocale ? siteUrl : `${siteUrl}/${locale}`
-	const publicPath = toPublicPath(sitemapNode.path, sitemap)
+	const publicPath = !sitemapNode.path || sitemapNode.path === "/" || sitemapNode.path === homePath ? "/" : sitemapNode.path
 	const url = siteUrl + localizeUrl(publicPath, locale)
 
 	return buildJsonLd({

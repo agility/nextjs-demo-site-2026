@@ -6,12 +6,16 @@
  * home node is the FIRST sitemap node that renders something: not a folder,
  * not a redirect. That is the node `getAgilityPage` renders for `/`.
  *
- * Every public URL built from a sitemap path goes through `toPublicPath`, so
- * canonical links, hreflang alternates, JSON-LD, sitemap.xml, llms.txt and the
- * locale switcher all agree that the home page is `/`. The proxy redirects the
- * node's own path (`/home`) to `/` with a 308.
+ * Every public URL built from a sitemap path maps the home node's path to `/`,
+ * so canonical links, hreflang alternates, JSON-LD, sitemap.xml, llms.txt and
+ * the locale switcher all agree that the home page is `/`. The proxy redirects
+ * the node's own path (`/home`) to `/` with a 308.
  *
- * Plain functions with no Next.js cache calls, so the proxy can use them too.
+ * Renders don't call these helpers on the whole flat sitemap any more: they use
+ * `getHomePath` / `toPublicPath` in ./getSitemapNode.ts, which read the home
+ * path from the cached sitemap index (./sitemapIndex.ts applies the same rule).
+ * These plain functions remain for code that already holds a flat sitemap
+ * object (a script, or a webhook that downloaded one).
  */
 
 interface SitemapNodeLike {

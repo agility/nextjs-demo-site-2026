@@ -2,10 +2,9 @@ import "server-only";
 
 import type { AgilityPageProps, AgilitySitemapNode } from "@agility/nextjs";
 import { getAgilityContext } from "./getAgilityContext";
-import { getSitemapFlat } from "./getSitemapFlat";
+import { getSitemapNode } from "./getSitemapNode";
 import { getPage } from "./getPage";
 import { getContentItem } from "./getContentItem";
-import { findHomeNode } from "./homePage";
 
 export interface PageProps {
 	params: Promise<{ slug: string[], locale: string }>
@@ -15,7 +14,7 @@ export interface PageProps {
 /**
  * Resolve an Agility page for a route.
  *
- * This composes the CACHED primitives — flat sitemap -> node by path -> page by
+ * This composes the CACHED primitives — sitemap node by path -> page by
  * ID (-> dynamic item) — rather than calling `getAgilityPageProps` from
  * @agility/nextjs/node.
  *
@@ -69,16 +68,9 @@ export const getAgilityPage = async ({ params }: PageProps): Promise<AgilityPage
 		globalData: { searchParams },
 	}
 
-	const sitemapFlat = await getSitemapFlat({
-		channelName: sitemap,
-		languageCode: locale,
-		preview,
-	}) as { [path: string]: AgilitySitemapNode }
-
-	//the home page is the first node that actually renders something (see ./homePage.ts)
-	const sitemapNode = path === "/"
-		? findHomeNode(sitemapFlat)
-		: sitemapFlat[path]
+	//ONE node, not the whole flat sitemap (see ./sitemapIndex.ts). "/" is the home
+	//node: the first node that actually renders something (see ./homePage.ts).
+	const sitemapNode = (await getSitemapNode({ locale, path, preview }) ?? undefined) as AgilitySitemapNode | undefined
 
 	//no node, a folder, or a redirect node -> the caller calls notFound()
 	if (!sitemapNode || sitemapNode.isFolder || sitemapNode.redirect) {

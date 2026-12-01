@@ -1,13 +1,7 @@
 import "server-only"
-import { getSitemapFlat } from "@/lib/cms/getSitemapFlat"
-import type { SitemapNode } from "@/lib/types/SitemapNode"
-import { toPublicPath } from "@/lib/cms/homePage"
+import { findSitemapPath, toPublicPath } from "@/lib/cms/getSitemapNode"
 import { localizeUrl } from "./localizeUrl"
 import { isValidLocale, locales } from "./config"
-
-type FlatSitemap = Record<string, SitemapNode>
-
-const CHANNEL_NAME = process.env.AGILITY_SITEMAP || "website"
 
 interface ResolveArgs {
 	targetLocale: string
@@ -27,6 +21,9 @@ interface ResolveArgs {
  *     across locales for properly locale-linked content.
  *   - other pages (no contentID): match on pageID alone.
  *
+ * The lookup is a small cached read of the target locale's sitemap index
+ * (lib/cms/getSitemapNode.ts), not the whole flat sitemap.
+ *
  * @returns the target-locale URL, or `null` when no equivalent page exists.
  */
 export const resolveLocaleSwitchUrl = async ({
@@ -38,20 +35,9 @@ export const resolveLocaleSwitchUrl = async ({
 	if (!isValidLocale(targetLocale, locales)) return null
 	if (!Number.isFinite(pageID) || pageID <= 0) return null
 
-	const sitemap = (await getSitemapFlat({
-		preview,
-		channelName: CHANNEL_NAME,
-		languageCode: targetLocale,
-	})) as FlatSitemap
-
-	const targetNode = Object.values(sitemap).find((node) =>
-		contentID != null
-			? node.pageID === pageID && node.contentID === contentID
-			: node.pageID === pageID
-	)
-
-	if (!targetNode) return null
+	const targetPath = await findSitemapPath({ locale: targetLocale, pageID, contentID, preview })
+	if (!targetPath) return null
 
 	// The home node is served at the locale root, not at its own sitemap path.
-	return localizeUrl(toPublicPath(targetNode.path, sitemap), targetLocale)
+	return localizeUrl(await toPublicPath(targetPath, targetLocale, preview), targetLocale)
 }

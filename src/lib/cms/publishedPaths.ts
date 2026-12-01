@@ -1,7 +1,6 @@
-import agility from "@agility/content-fetch"
 import { defaultLocale, locales, removeLocaleFromPathname, getLocaleFromPathname } from "@/lib/i18n/config"
 import { localizeUrl } from "@/lib/i18n/localizeUrl"
-import { findHomeNode } from "./homePage"
+import { getProxySitemapIndex, type SitemapIndex } from "./sitemapIndex"
 
 /**
  * Paths this app serves itself. They are NOT in the Agility sitemap, so the
@@ -38,61 +37,29 @@ export const isAppPath = (path: string): boolean => {
 }
 
 /**
- * Published paths per locale, memoised in module scope with a short TTL.
+ * The published sitemap index for a locale, from lib/cms/sitemapIndex.ts:
+ * compact, held once per process, refreshed after a 60-second TTL (concurrent
+ * requests share one download; a stale index is kept if the refresh fails).
  *
- * NOTE: this deliberately does NOT go through lib/cms/getSitemapFlat. That
- * helper is a `"use cache"` function, and `"use cache"`/`cacheTag()` only work
- * inside a render or cache scope — calling it from the proxy throws
- * "`cacheTag()` can only be called inside a \"use cache\" function". So the
- * proxy talks to the SDK directly and does its own memoisation.
+ * NOTE: this deliberately does NOT go through a `"use cache"` function.
+ * `"use cache"`/`cacheTag()` only work inside a render or cache scope —
+ * calling one from the proxy throws "`cacheTag()` can only be called inside a
+ * \"use cache\" function". So the proxy keeps its own index.
  *
- * The TTL is the only freshness mechanism here (revalidateTag cannot reach
- * module scope), so a page published in the CMS becomes reachable within
- * TTL_MS at worst. Keep it short.
+ * The TTL is the main freshness mechanism here (revalidateTag cannot reach
+ * module scope; /api/revalidate drops this process's index, but other
+ * instances wait for the TTL), so a page published in the CMS becomes
+ * reachable within the TTL at worst. Keep it short.
+ *
+ * Undefined if Agility is unreachable and there is no index yet (fail open).
  */
-const TTL_MS = 60_000
-
-interface CacheEntry {
-	paths: Set<string>
-	/** The home node's own sitemap path (e.g. "/home"). It is served at "/". */
-	homePath?: string
-	expires: number
-}
-
-const pathCache = new Map<string, CacheEntry>()
-
-const loadPaths = async (locale: string): Promise<Omit<CacheEntry, "expires">> => {
-	const client = agility.getApi({
-		guid: process.env.AGILITY_GUID,
-		apiKey: process.env.AGILITY_API_FETCH_KEY,
-		isPreview: false,
-	})
-	//opt out of Next's fetch cache — this module does its own memoisation
-	client.config.fetchConfig = { cache: "no-store" }
-
-	const sitemap = await client.getSitemapFlat({
-		channelName: process.env.AGILITY_SITEMAP || "website",
-		languageCode: locale,
-	}) as { [path: string]: { path: string, isFolder?: boolean, redirect?: unknown } }
-
-	return { paths: new Set(Object.keys(sitemap)), homePath: findHomeNode(sitemap)?.path }
-}
-
-/** The cached sitemap entry for a locale, refreshed after TTL_MS. Undefined if Agility is unreachable. */
-const getEntry = async (locale: string): Promise<CacheEntry | undefined> => {
-	const now = Date.now()
-	let entry = pathCache.get(locale)
-
-	if (!entry || entry.expires < now) {
-		try {
-			entry = { ...(await loadPaths(locale)), expires: now + TTL_MS }
-			pathCache.set(locale, entry)
-		} catch (error) {
-			console.error("Could not load the sitemap to validate paths — failing open.", error)
-			//keep serving a stale entry if we have one
-		}
+const getEntry = async (locale: string): Promise<SitemapIndex | undefined> => {
+	try {
+		return await getProxySitemapIndex(locale)
+	} catch (error) {
+		console.error("Could not load the sitemap to validate paths — failing open.", error)
+		return undefined
 	}
-	return entry
 }
 
 /** Split a request path into its locale and the locale-less sitemap path. */
@@ -141,5 +108,5 @@ export const isPublishedPath = async (pathname: string): Promise<boolean> => {
 	if (!entry) return true
 
 	//tolerate a trailing slash
-	return entry.paths.has(path) || entry.paths.has(path.replace(/\/$/, ""))
+	return entry.has(path) || entry.has(path.replace(/\/$/, ""))
 }
