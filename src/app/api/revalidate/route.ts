@@ -6,6 +6,7 @@ import agilitySDK from "@agility/content-fetch"
 import type { SitemapNode } from "@/lib/types/SitemapNode";
 import { publishPostToSocial } from "@/lib/social/publishPost";
 import { readAgilityWebhook } from "@/lib/webhooks/readAgilityWebhook";
+import { invalidateSitemapIndex } from "@/lib/cms/sitemapIndex";
 
 interface IRevalidateRequest {
 	state: string,
@@ -44,11 +45,16 @@ export async function POST(req: NextRequest) {
 	//helper: clear the flat + nested sitemap tags for a locale so anything that
 	//resolves URLs from the sitemap (the locale switcher, the blog listing,
 	//generateStaticParams) picks up the change immediately.
+	//The flat tag also clears the sitemap index's version token, so every instance
+	//loads a fresh index on its next render (lib/cms/getSitemapNode.ts). The
+	//proxy's index lives in module memory, which a tag can't reach: drop this
+	//process's copy now; other instances refresh it on their 60-second TTL.
 	const revalidateSitemapTags = (locale?: string) => {
 		const sitemapTagFlat = `agility-sitemap-flat-${locale}`
 		const sitemapTagNested = `agility-sitemap-nested-${locale}`
 		revalidateTag(sitemapTagFlat, "max")
 		revalidateTag(sitemapTagNested, "max")
+		invalidateSitemapIndex(locale)
 		console.info("Revalidating sitemap tags:", sitemapTagFlat, sitemapTagNested)
 	}
 

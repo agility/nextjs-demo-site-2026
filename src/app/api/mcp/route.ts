@@ -1,13 +1,11 @@
 import { createMcpHandler } from "mcp-handler"
 import { z } from "zod4"
 import { algoliasearch } from "algoliasearch"
-import { getSitemapFlat } from "@/lib/cms/getSitemapFlat"
-import { toPublicPath } from "@/lib/cms/homePage"
+import { getPublishedPages } from "@/lib/cms/getSitemapNode"
 import { localizeUrl } from "@/lib/i18n/localizeUrl"
 import { getAgilityPage } from "@/lib/cms/getAgilityPage"
 import { pageToMarkdown } from "@/lib/cms-content/pageToMarkdown"
 import { defaultLocale, locales } from "@/lib/i18n/config"
-import type { SitemapNode } from "@/lib/types/SitemapNode"
 
 /**
  * MCP server for this site, at /api/mcp.
@@ -49,16 +47,11 @@ const handler = createMcpHandler(
 			},
 			async ({ locale }) => {
 				const lang = locale || defaultLocale
-				const sitemap = await getSitemapFlat({
-					channelName: process.env.AGILITY_SITEMAP || "website",
-					languageCode: lang,
-					preview: false,
-				}) as { [path: string]: SitemapNode }
-
-				const pages = Object.values(sitemap)
-					.filter((n) => !n.isFolder && !n.redirect && n.visible?.sitemap !== false)
+				//pages and items that render, in sitemap order, from the cached sitemap index
+				const pages = (await getPublishedPages(lang))
+					.filter((n) => n.notHidden)
 					//the home node is served at the locale root, not at its own sitemap path
-					.map((n) => `- ${n.title} — ${BASE_URL}${localizeUrl(toPublicPath(n.path, sitemap), lang)}`)
+					.map((n) => `- ${n.title} — ${BASE_URL}${localizeUrl(n.publicPath, lang)}`)
 
 				return {
 					content: [{

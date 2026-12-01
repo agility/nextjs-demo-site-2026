@@ -1,7 +1,5 @@
-import { getSitemapFlat } from "@/lib/cms/getSitemapFlat"
+import { getPublishedPages } from "@/lib/cms/getSitemapNode"
 import { defaultLocale, locales } from "@/lib/i18n/config"
-import type { SitemapNode } from "@/lib/types/SitemapNode"
-import { toPublicPath } from "@/lib/cms/homePage"
 
 /**
  * /llms.txt — a machine-readable index of this site for AI agents, following
@@ -45,23 +43,15 @@ export async function GET() {
 	]
 
 	try {
-		const sitemap = await getSitemapFlat({
-			channelName: process.env.AGILITY_SITEMAP || "website",
-			languageCode: defaultLocale,
-			preview: false,
-		}) as { [path: string]: SitemapNode }
-
-		const nodes = Object.values(sitemap).filter((node) => {
-			if (node.isFolder || node.redirect) return false
-			if (node.visible?.sitemap === false) return false
-			return true
-		})
+		//pages and items that render (no folders or redirects), in sitemap order,
+		//from the cached sitemap index (lib/cms/getSitemapNode.ts)
+		const nodes = (await getPublishedPages(defaultLocale)).filter((page) => page.notHidden)
 
 		if (nodes.length > 0) {
 			lines.push("## Pages", "")
 			for (const node of nodes) {
 				//the home node has its own sitemap path but is served at /
-				const publicPath = toPublicPath(node.path, sitemap)
+				const publicPath = node.publicPath
 				const url = `${BASE_URL}${publicPath}`
 				const purpose = PAGE_PURPOSES[publicPath]
 				lines.push(`- [${node.title}](${url})${purpose ? `: ${purpose}` : ""}`)

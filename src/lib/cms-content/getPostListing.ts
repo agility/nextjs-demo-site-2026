@@ -2,7 +2,7 @@ import { DateTime } from "luxon"
 import type { ContentList } from "@agility/content-fetch"
 import type { ImageField } from "@agility/nextjs"
 import { getContentList } from "@/lib/cms/getContentList"
-import { getSitemapFlat } from "@/lib/cms/getSitemapFlat"
+import { getItemPaths } from "@/lib/cms/getSitemapNode"
 import type { IPost } from "../types/IPost"
 import { defaultLocale, locales } from "@/lib/i18n/config"
 import { decodeHtmlEntities } from "@/lib/utils"
@@ -21,6 +21,7 @@ export interface IPostMin {
 }
 
 interface LoadPostsProp {
+	/** The sitemap channel. Post URLs come from the configured one (AGILITY_SITEMAP), which is what callers pass. */
 	sitemap: string
 	locale: string
 	skip: number
@@ -34,19 +35,12 @@ interface LoadPostsProp {
  * @param param0
  * @returns
  */
-export const getPostListing = async ({ sitemap, locale, skip, take, preview = false }: LoadPostsProp) => {
+export const getPostListing = async ({ locale, skip, take, preview = false }: LoadPostsProp) => {
 
 
 	try {
 
 
-
-		// get sitemap...
-		const sitemapNodes = await getSitemapFlat({
-			preview,
-			channelName: sitemap,
-			languageCode: locale,
-		})
 
 		// get posts...
 		const rawPosts: ContentList = await getContentList<IPost>({
@@ -59,8 +53,15 @@ export const getPostListing = async ({ sitemap, locale, skip, take, preview = fa
 			locale,
 			sort: "fields.postDate",
 			direction: "desc"
-		})		// resolve dynamic urls
-		const dynamicUrls = resolvePostUrls(sitemapNodes, rawPosts.items)
+		})
+
+		// resolve dynamic urls: each listed post's page in the sitemap, as a small
+		// cached lookup (lib/cms/getSitemapNode.ts), not the whole flat sitemap
+		const dynamicUrls = await getItemPaths({
+			locale,
+			contentIDs: rawPosts.items.map((post) => post.contentID),
+			preview,
+		})
 
 		const posts: IPostMin[] = rawPosts.items.map((post: any) => {
 
@@ -118,14 +119,3 @@ export const getPostListing = async ({ sitemap, locale, skip, take, preview = fa
 	}
 }
 
-const resolvePostUrls = function (sitemap: any, posts: any) {
-	const dynamicUrls: any = {};
-	posts.forEach((post: any) => {
-		Object.keys(sitemap).forEach((path) => {
-			if (sitemap[path].contentID === post.contentID) {
-				dynamicUrls[post.contentID] = path;
-			}
-		});
-	});
-	return dynamicUrls;
-};

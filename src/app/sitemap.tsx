@@ -1,13 +1,12 @@
-import { getSitemapFlat } from "@/lib/cms/getSitemapFlat";
+import { getPublishedPages } from "@/lib/cms/getSitemapNode";
 import { locales } from "@/lib/i18n/config";
 import { localizeUrl } from "@/lib/i18n/localizeUrl";
-import { toPublicPath } from "@/lib/cms/homePage";
 import type { MetadataRoute } from "next";
 
 /**
  * Demo Site Sitemap
  *
- * Every Agility CMS page for every configured locale, generated via getSitemapFlat().
+ * Every Agility CMS page for every configured locale, from the cached sitemap index (lib/cms/getSitemapNode.ts).
  * For the default locale, paths have no prefix; other locales are prefixed with /{locale}.
  * Folder nodes, redirects, and pages hidden from the sitemap are excluded.
  *
@@ -22,28 +21,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
 	for (const locale of locales) {
 		try {
-			const flatSitemap = await getSitemapFlat({
-				channelName: process.env.AGILITY_SITEMAP || "website",
-				languageCode: locale,
-			});
-
-			if (!flatSitemap) continue;
-
-			const localeEntries = Object.keys(flatSitemap)
-				.filter((path) => {
-					const node = flatSitemap[path];
-					if (node.isFolder || node.redirect) {
-						return false;
-					}
-					if (!node.visible?.sitemap) {
-						return false;
-					}
-					return true;
-				})
-				.map((path) => {
+			// pages and items that render (no folders or redirects), in sitemap order
+			const localeEntries = (await getPublishedPages(locale))
+				.filter((page) => page.inSitemap)
+				.map((page) => {
 					// The home node is served at the root ("/", "/fr"), not at its own
 					// sitemap path. For the default locale, don't add a locale prefix.
-					const publicPath = toPublicPath(path, flatSitemap);
+					const publicPath = page.publicKey;
 					const localizedPath = localizeUrl(publicPath, locale);
 					const isHome = publicPath === "/";
 
