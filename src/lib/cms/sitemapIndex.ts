@@ -1,5 +1,4 @@
 import agility from "@agility/content-fetch"
-import { strictClient } from "./strictClient"
 
 /**
  * A compact, lossless, in-process index of the Agility flat sitemap.
@@ -305,13 +304,13 @@ export class SitemapIndex {
 
 /** Download a locale's flat sitemap and index it. Throws when Agility can't be reached. */
 export const loadSitemapIndex = async (locale: string, preview: boolean): Promise<SitemapIndex> => {
-	const client = strictClient(
-		agility.getApi({
-			guid: process.env.AGILITY_GUID,
-			apiKey: preview ? process.env.AGILITY_API_PREVIEW_KEY : process.env.AGILITY_API_FETCH_KEY,
-			isPreview: preview,
-		})
-	)
+	// throwOnError: a failed download throws (see getAgilitySDK.ts), so it is never indexed as an empty sitemap
+	const client = agility.getApi({
+		guid: process.env.AGILITY_GUID,
+		apiKey: preview ? process.env.AGILITY_API_PREVIEW_KEY : process.env.AGILITY_API_FETCH_KEY,
+		isPreview: preview,
+		throwOnError: true,
+	})
 	// callers memoise the index: keep the (possibly large) response out of Next's fetch cache
 	client.config.fetchConfig = { cache: "no-store" }
 	const raw = (await client.getSitemapFlat({ channelName: process.env.AGILITY_SITEMAP || "website", languageCode: locale })) as Record<string, SitemapNode> | null

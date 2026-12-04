@@ -52,7 +52,10 @@ export const getPostListing = async ({ locale, skip, take, preview = false }: Lo
 			skip,
 			locale,
 			sort: "fields.postDate",
-			direction: "desc"
+			direction: "desc",
+			// only the fields read below (each post's tags and other fields are left out; linked items keep theirs).
+			// Add a field here before reading it.
+			fields: "fields.heading,fields.postDate,fields.content,fields.image,fields.category,fields.author",
 		})
 
 		// resolve dynamic urls: each listed post's page in the sitemap, as a small

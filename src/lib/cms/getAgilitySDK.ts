@@ -1,7 +1,6 @@
 import "server-only";
 
 import agility from '@agility/content-fetch'
-import { strictClient } from './strictClient'
 
 /**
  * Build an Agility API client for either published or preview (staging) content.
@@ -15,21 +14,28 @@ import { strictClient } from './strictClient'
  * Preview is resolved exactly once per request, in `getAgilityContext()`, and
  * threaded down as a plain boolean.
  *
- * The client is strict (./strictClient.ts): a failed request throws instead of
- * coming back as `undefined`, so an API error is never cached as a 404.
- * `opts.fields` makes list reads return only those fields.
+ * `throwOnError`: a 404 still returns `undefined` ("not found"), but any other
+ * failure (5xx, timeout, network error, a body that isn't JSON) throws a
+ * `FetchApiError`. Inside a `"use cache"` function an `undefined` would be
+ * cached, so one failed request under load would become a 404 (or an empty
+ * list) until the entry expires; a thrown error is not cached, and the next
+ * request tries again.
+ *
+ * To return only some fields from a list, pass `fields` to getContentList
+ * (e.g. "fields.title,fields.slug"). Names are case-sensitive.
  */
-export const getAgilitySDK = (isPreview: boolean, opts?: { fields?: string }) => {
+export const getAgilitySDK = (isPreview: boolean) => {
 
 	const apiKey = isPreview
 		? process.env.AGILITY_API_PREVIEW_KEY
 		: process.env.AGILITY_API_FETCH_KEY
 
-	return strictClient(agility.getApi({
+	return agility.getApi({
 		guid: process.env.AGILITY_GUID,
 		apiKey,
-		isPreview
-	}), opts);
+		isPreview,
+		throwOnError: true,
+	});
 
 }
 
