@@ -1,5 +1,6 @@
 import { BackgroundHero } from "./BackgroundHero";
 import { BentoSection } from "./BentoSection";
+import { BentoGrid2 } from "./bento-grid-2";
 import { CompanyStats } from "./company-stats";
 import { StatsStrip } from "./stats-strip";
 import { Header } from "./Header";
@@ -30,6 +31,7 @@ const allModules = [
 	{ name: "RichTextArea", module: RichTextArea },
 	{ name: "BackgroundHero", module: BackgroundHero },
 	{ name: "BentoSection", module: BentoSection },
+	{ name: "BentoGrid2", module: BentoGrid2 },
 	{ name: "CompanyStats", module: CompanyStats },
 	{ name: "StatsStrip", module: StatsStrip },
 	{ name: "Header", module: Header },
