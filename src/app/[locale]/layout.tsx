@@ -96,7 +96,7 @@ export default async function LocaleLayout({
       {/* Agility Web Studio SDK — load ONLY in preview/dev (in-context editing), never on the public production site. */}
       {(isPreview || isDevelopmentMode) && (
         <Script
-          src="https://unpkg.com/@agility/web-studio-sdk@latest/dist/index.js"
+          src="https://unpkg.com/@agility/web-studio-sdk@1.0.27/dist/index.js"
           strategy="afterInteractive"
         />
       )}
