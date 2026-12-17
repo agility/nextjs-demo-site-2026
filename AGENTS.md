@@ -34,12 +34,245 @@ Our team will:
 - `src/lib/cms/` → All CMS API abstractions with caching
 - `src/components/agility-components/` → CMS-bound components (see `BentoSection.tsx` for nested data pattern)
 
+## Building an Agility Website from Scratch
+
+Use this workflow when there is no existing Next.js application or Agility
+instance to extend. Build and verify one published page before adding localization,
+preview, redirects, AI, analytics, or personalization.
+
+### 1. Define the CMS contract first
+
+Create these items in Agility before implementing their React counterparts:
+
+1. A sitemap channel (this repo uses `website`).
+2. The locales the site will publish (the first locale is the default).
+3. A page model named `Main Template` with a zone named `main-content-zone`.
+4. One component model (for the minimum vertical slice, a `RichTextArea` with an
+   HTML field named `textblob` is enough).
+5. A page in the sitemap that uses `Main Template`, has the component in its
+   content zone, and is published.
+
+The CMS display names, model reference names, page template names, zone names,
+component names, and field names are integration contracts. Record them before
+writing code. Do not invent frontend-only names and hope the CMS will match.
+
+### 2. Scaffold only the minimum Next.js application
+
+```bash
+npx create-next-app@latest my-agility-site --typescript --tailwind --eslint --app
+cd my-agility-site
+npm install @agility/nextjs @agility/content-fetch
+```
+
+Use Node.js 20.9 or newer. For this repository's Next.js 16 Cache Components
+pattern, keep the `@` TypeScript import alias and enable:
+
+```typescript
+const nextConfig = {
+  cacheComponents: true,
+}
+```
+
+Do not add route-segment `runtime`, `revalidate`, `dynamic`, or `dynamicParams`
+exports when `cacheComponents` is enabled; Next.js rejects those combinations.
+
+### 3. Configure one source of CMS credentials
+
+Create `.env.local` with the core values:
+
+```env
+AGILITY_GUID=
+AGILITY_API_FETCH_KEY=
+AGILITY_API_PREVIEW_KEY=
+AGILITY_SECURITY_KEY=
+AGILITY_LOCALES=en-us
+AGILITY_SITEMAP=website
+```
+
+The fetch key reads published content; the preview key reads staging content;
+the security key validates preview links. These are different purposes and must
+not be interchanged. Keep `.env.local` out of source control.
+
+If you copy this repository's environment utility, also add the values required
+by the features you keep (for example `NEXT_PUBLIC_POSTHOG_KEY` and
+`NEXT_PUBLIC_POSTHOG_HOST`). Add `WH_SECRET_REVALIDATE` when production publish
+webhooks are configured; it is the webhook secret, not `AGILITY_SECURITY_KEY`.
+
+### 4. Build the server-only CMS data layer
+
+Create the following layers in order and keep them server-only:
+
+1. `getAgilitySDK(preview)` selects the fetch or preview API key.
+2. `getAgilityContext(locale)` resolves the locale and reads `draftMode()` once.
+3. Cached primitives wrap published reads:
+   - `getContentItem`
+   - `getContentList`
+   - `getPage`
+   - `getSitemapFlat`
+   - `getSitemapNested`
+4. `getAgilityPage({ params })` composes sitemap → node → page → optional dynamic
+   item. Do not substitute `getAgilityPageProps` from `@agility/nextjs/node` in
+   the Cache Components implementation.
+
+Published reads use `"use cache"`, `cacheTag(...)`, and `cacheLife("days")`.
+Preview reads call `await connection()` and fetch without caching. Pass
+`preview` as an explicit boolean through every CMS read:
+
+```typescript
+const { isPreview } = await getAgilityContext(locale)
+const item = await getContentItem<ItemFields>({
+  contentID: module.contentid,
+  languageCode: locale,
+  preview: isPreview,
+})
+```
+
+Never call `draftMode()` from a cached CMS helper.
+
+Use the exact cache-tag strings documented in the caching section. They are a
+contract with `/api/revalidate`, not an implementation detail.
+
+### 5. Connect sitemap routes to page templates
+
+Implement a catch-all App Router route at
+`src/app/[locale]/[...slug]/page.tsx`, plus locale-root and site-root delegates.
+Follow this order in the page:
+
+1. Await `params`.
+2. Resolve the route with `getAgilityPage`.
+3. Call `notFound()` when there is no CMS page.
+4. Normalize the CMS template display name from `Main Template` to
+   `MainTemplate`.
+5. Look up the React template in `src/components/agility-pages/index.ts`.
+6. Spread the Agility page props into that template.
+
+The page template renders an Agility content zone:
+
+```tsx
+import { ContentZone } from "@agility/nextjs"
+import type { AgilityPageProps } from "@agility/nextjs"
+import { getModule } from "../agility-components"
+
+export function MainTemplate(props: AgilityPageProps) {
+  return (
+    <ContentZone
+      name="main-content-zone"
+      {...props}
+      getModule={getModule}
+    />
+  )
+}
+```
+
+The zone name must match the page model exactly.
+
+### 6. Register and implement CMS components
+
+Each Agility component model needs a React Server Component and a registry entry
+in `src/components/agility-components/index.ts`. Resolve modules by CMS name,
+case-insensitively, and keep a visible `NoComponentFound` fallback.
+
+```tsx
+const component = await getContentItem<ComponentFields>({
+  contentID: module.contentid,
+  languageCode,
+  preview: isPreview,
+})
+```
+
+Every component should:
+
+- accept `UnloadedModuleProps`;
+- pass `isPreview` to every CMS read;
+- use typed CMS fields;
+- add `data-agility-component={contentID}`;
+- add `data-agility-field` to editable fields;
+- use `renderHTML()` for Agility HTML;
+- use `AgilityPic` for Agility images;
+- use the parent field's `referencename` when fetching nested grid/link content.
+
+Publish the CMS page after its component is registered, then verify it in the
+browser. A green build with an empty zone usually means a template or component
+registry name does not match the CMS display name.
+
+### 7. Add preview, deep links, and invalidation together
+
+Do not enable these independently:
+
+- `/api/preview` validates the preview key, enables draft mode, resolves dynamic
+  content, and redirects to the localized page.
+- `/api/preview/exit` disables draft mode.
+- `/api/dynamic-redirect` resolves `?ContentID=`.
+- `src/proxy.ts` handles uncached preview and dynamic-link requests.
+- `beforeFiles` rewrites in `next.config.mjs` handle requests that skip the proxy
+  because the page was served from the CDN cache.
+
+Add `/api/revalidate` with the same cache tags used by the CMS primitives.
+Configure an Agility publish webhook after the route is deployed, verify
+`WH_SECRET_REVALIDATE`, and cover publish, unpublish, delete, page, dynamic-page,
+and sitemap changes.
+
+### 8. Add production routing and cache behavior last
+
+If you copy the production proxy:
+
+- validate published paths before rendering so streamed routes return a real 404;
+- fail open if the CMS sitemap cannot be reached;
+- exempt hand-written routes in `APP_PATHS` or `APP_PREFIXES`;
+- set draft responses to `private, no-store`;
+- set published CDN caching in the proxy, not in unconditional `next.config`
+  headers;
+- treat any new `app/` route as requiring a published-path exemption;
+- keep preview and deep-link rewrites in both the proxy and `beforeFiles`.
+
+Only add redirect bloom-filter generation and `npm run prebuild` when the site
+uses this repository's Agility redirect cache. It is a production requirement,
+not a prerequisite for the first CMS page.
+
+### 9. Verify the complete vertical slice
+
+Run the checks in this order:
+
+```bash
+npm run lint
+npm run dev
+```
+
+In development, verify published and staging behavior separately:
+
+```bash
+npm run dev
+FORCE_PUBLISHED=1 npm run dev
+```
+
+Before a production build:
+
+```bash
+npm run prebuild # only when using the redirect cache
+npm run build
+npm run start
+```
+
+The minimum definition of done is:
+
+- the published CMS page renders at the expected URL;
+- editing and republishing the item changes the rendered content;
+- staging content appears only in preview;
+- an unknown route returns 404 in production;
+- a publish webhook invalidates the changed content;
+- CMS page-template and component names resolve without fallbacks;
+- a second locale is tested before localization is considered complete.
+
+After this works, add shared header/footer content, dynamic lists, localization,
+SEO/GEO, analytics, personalization, machine-readable pages, AI search, and MCP
+one feature at a time.
+
 ## Technology Stack
 
 - **Framework**: Next.js 16.3.5 with App Router, React 19.3, TypeScript, Turbopack (default for both `dev` and `build`)
 - **Frontend**: React 19.3.0 with hooks for state management
 - **Styling**: Tailwind CSS v4 (CSS-file based, no config file) + Motion animations
-- **CMS**: Agility CMS (@agility/nextjs 16.0.8) with custom caching layer
+- **CMS**: Agility CMS (@agility/nextjs 16.2.1) with custom caching layer
 - **Animations**: Motion (Framer Motion alternative) 12.23.0
 - **Icons**: Heroicons v2, React Icons
 - **AI Features**: Azure/OpenAI integration with Algolia search (`/api/ai/search`)
@@ -248,10 +481,11 @@ export const getModule = (moduleName: string) => {
 
 ```typescript
 // All CMS components follow this pattern
-export const ComponentName = async ({ module, languageCode }: UnloadedModuleProps) => {
+export const ComponentName = async ({ module, languageCode, isPreview }: UnloadedModuleProps) => {
   const { fields: { field1, field2 }, contentID } = await getContentItem<IComponentType>({
     contentID: module.contentid,
     languageCode,
+    preview: isPreview,
   })
 
   return (
@@ -276,12 +510,14 @@ export const ComponentName = async ({ module, languageCode }: UnloadedModuleProp
 const { fields: { nestedRef: { referencename } } } = await getContentItem<MainType>({
   contentID: module.contentid,
   languageCode,
+  preview: isPreview,
 })
 
 // Get nested collection using the reference name
 const nestedItems = await getContentList<NestedType>({
   referenceName: referencename,  // Key: use referencename from parent
   languageCode,
+  preview: isPreview,
   take: 20
 })
 ```
