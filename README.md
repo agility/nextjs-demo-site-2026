@@ -31,6 +31,171 @@ Our team will:
 - **Machine-readable** - `/llms.txt`, clean `.md` for every page, and an MCP server at `/api/mcp`
 - **Modern Stack** - Next.js 16.3.5, React 19.3, Tailwind CSS v4, TypeScript
 
+## 🧱 Build an Agility Website from Scratch
+
+Use this repository as an implementation reference, but do not start by copying
+all of its advanced features. Build one published CMS page end to end first, then
+add preview, caching, localization, and optional integrations.
+
+### 1. Create the CMS contract
+
+In a new Agility instance, create:
+
+1. A sitemap channel named `website` (or choose another name and use it everywhere).
+2. A locale such as `en-us`.
+3. A page model named `Main Template` with a zone whose reference name is
+   `main-content-zone`.
+4. A component model named `RichTextArea` with an HTML field named `textblob`.
+5. A published page using `Main Template`, with a `RichTextArea` instance in that
+   zone.
+
+Treat CMS page model names, zone names, component names, and field names as
+integration contracts. The React names and registries must resolve to them.
+
+### 2. Scaffold the frontend
+
+```bash
+npx create-next-app@latest my-agility-site --typescript --tailwind --eslint --app
+cd my-agility-site
+npm install @agility/nextjs @agility/content-fetch
+```
+
+For the production architecture in this repository, use Next.js 16+ and enable
+Cache Components:
+
+```typescript
+const nextConfig = {
+  cacheComponents: true,
+}
+```
+
+### 3. Add the Agility credentials
+
+Create `.env.local` directly:
+
+```env
+AGILITY_GUID=
+AGILITY_API_FETCH_KEY=
+AGILITY_API_PREVIEW_KEY=
+AGILITY_SECURITY_KEY=
+AGILITY_LOCALES=en-us
+AGILITY_SITEMAP=website
+```
+
+The fetch API key reads published content. The preview API key reads staging
+content. `AGILITY_SECURITY_KEY` validates preview links and is not the
+revalidation webhook secret.
+
+### 4. Implement the CMS data layer
+
+Copy and adapt these server-only pieces in this order:
+
+1. `src/lib/cms/getAgilitySDK.ts` selects published versus preview credentials.
+2. `src/lib/cms/getAgilityContext.ts` resolves locale and preview state.
+3. `src/lib/cms/getContentItem.ts`, `getContentList.ts`, `getPage.ts`,
+   `getSitemapFlat.ts`, and `getSitemapNested.ts` split cached published reads
+   from uncached preview reads.
+4. `src/lib/cms/getAgilityPage.ts` resolves a route from sitemap to page and then
+   loads a dynamic item when present.
+
+`draftMode()` must be read only in `getAgilityContext()`. Thread `isPreview` into
+each CMS read as an ordinary argument so published reads can remain cached.
+
+### 5. Wire routes and Agility zones
+
+Use the following files as the reference implementation:
+
+- `src/app/[locale]/[...slug]/page.tsx` resolves the CMS sitemap route, template,
+  metadata, navigation, and JSON-LD.
+- `src/app/[locale]/page.tsx` and `src/app/page.tsx` delegate root URLs to the
+  same resolver.
+- `src/components/agility-pages/index.ts` maps the normalized page-template name.
+  `Main Template` becomes `MainTemplate`.
+- `src/components/agility-pages/MainTemplate.tsx` renders the
+  `main-content-zone`.
+- `src/components/agility-components/index.ts` maps CMS component names to React
+  components.
+
+The CMS zone and registry names must match exactly apart from case.
+
+### 6. Implement the first component
+
+Use an async Server Component:
+
+```tsx
+import { getContentItem } from "@/lib/cms/getContentItem"
+import { renderHTML, type UnloadedModuleProps } from "@agility/nextjs"
+
+interface RichText {
+  textblob: string
+}
+
+export default async function RichTextArea({
+  module,
+  languageCode,
+  isPreview,
+}: UnloadedModuleProps) {
+  const { fields, contentID } = await getContentItem<RichText>({
+    contentID: module.contentid,
+    languageCode,
+    preview: isPreview,
+  })
+
+  return (
+    <section data-agility-component={contentID}>
+      <div
+        data-agility-field="textblob"
+        data-agility-html
+        dangerouslySetInnerHTML={renderHTML(fields.textblob)}
+      />
+    </section>
+  )
+}
+```
+
+Register it in `src/components/agility-components/index.ts`. Use `AgilityPic`,
+not Next.js `<Image>`, for images supplied by Agility.
+
+### 7. Add production behavior
+
+Add these capabilities together, after the basic published page works:
+
+1. Preview and exit-preview routes in `src/app/api/preview/`.
+2. Dynamic-item deep links in `src/app/api/dynamic-redirect/`.
+3. Proxy handling in `src/proxy.ts`, plus matching `beforeFiles` rewrites in
+   `next.config.mjs` so preview survives a CDN cache hit.
+4. Tag-based revalidation in `src/app/api/revalidate/route.ts`. Every cache tag
+   must match the corresponding `cacheTag(...)` call in the CMS data layer.
+5. A publish webhook in Agility pointing at `/api/revalidate`, protected by
+   `WH_SECRET_REVALIDATE`.
+6. Production 404 validation, draft-safe cache headers, and hand-written route
+   exemptions in `src/lib/cms/publishedPaths.ts`.
+
+Only adopt `npm run prebuild` when using this repository's redirect bloom-filter
+cache.
+
+### 8. Validate the first vertical slice
+
+```bash
+npm run lint
+npm run dev
+```
+
+Confirm:
+
+- the published CMS page renders at its sitemap URL;
+- staging content does not leak into the published view;
+- preview resolves the unpublished version;
+- the page template and component registries do not fall through to their
+  fallback components;
+- a publish invalidates the correct cached content;
+- an unknown path is a real 404 in production.
+
+Then add locales, shared site chrome, dynamic lists, personalization, analytics,
+SEO/GEO, AI search, machine-readable routes, and MCP one feature at a time. The
+complete agent-oriented checklist and implementation invariants are in
+[`AGENTS.md`](AGENTS.md#building-an-agility-website-from-scratch).
+
 ## 🤖 For AI Coding Assistants
 
 This project includes comprehensive instructions for AI coding assistants. **See [`AGENTS.md`](AGENTS.md)** for complete development guidelines, architecture patterns, CMS integration details, and coding conventions.
@@ -63,10 +228,7 @@ cd demosite2025
 # Install dependencies
 npm install
 
-# Copy environment variables
-cp .env.example .env.local
-
-# Edit .env.local with your Agility CMS credentials
+# Create .env.local with your Agility CMS credentials
 ```
 
 ### Environment Variables
@@ -179,7 +341,7 @@ Content managed in Agility CMS → API fetching → Next.js rendering
 - **React**: 19.3.0
 - **TypeScript**: 5.x
 - **Styling**: Tailwind CSS v4 (CSS-file based)
-- **CMS**: Agility CMS (@agility/nextjs 16.0.8)
+- **CMS**: Agility CMS (@agility/nextjs 16.2.1)
 - **Animations**: Motion 12.23.0
 - **AI**: Azure OpenAI + Algolia
 - **Analytics**: PostHog
