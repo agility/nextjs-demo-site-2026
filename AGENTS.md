@@ -444,6 +444,7 @@ With width alone the CDN scales proportionally, so any cropping is left to CSS `
 - **PersonalizedLogoStrip** - Audience/region-aware logo display
 - **Header/Hero** - Site header and hero components
 - **ContactUs** - Contact form components
+- **ContactCards** - Heading and description beside a two-column grid of contact or location cards (title, email, phone, multi-line address); stack several and set Show Divider on the later ones
 - **TeamListing** - Team member display
 - **BlogHeader** - Blog-specific header
 - **CompanyStats** - Statistics display component

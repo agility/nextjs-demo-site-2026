@@ -20,6 +20,7 @@ import { TeamListing } from "./TeamListing";
 import { ABTestHero } from "./ABTestHero";
 import { Carousel } from "./carousel/Carousel";
 import { ContactUs } from "./contact-us";
+import { ContactCards } from "./contact-cards";
 import { PersonalizedLogoStrip } from "./personalized-logo-strip/PersonalizedLogoStrip";
 import { PersonalizedBackgroundHero } from "./PersonalizedBackgroundHero";
 
@@ -48,6 +49,7 @@ const allModules = [
 	{ name: "TeamListing", module: TeamListing }
 	, { name: "Carousel", module: Carousel }
 	, { name: "ContactUs", module: ContactUs }
+	, { name: "ContactCards", module: ContactCards }
 	, { name: "PersonalizedLogoStrip", module: PersonalizedLogoStrip }
 	, { name: "PersonalizedBackgroundHero", module: PersonalizedBackgroundHero }
 ];
