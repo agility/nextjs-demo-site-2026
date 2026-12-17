@@ -435,6 +435,52 @@ With width alone the CDN scales proportionally, so any cropping is left to CSS `
 - Always use `getContentItem()` for single content items
 - Use `getContentList()` for collections and nested references
 
+### Adding a New Component: Definition of Done
+
+Every new component ships as a complete set: CMS models, code, a test page, a
+thumbnail and agent guidance. A component without a thumbnail or guidance is
+not finished. Agents and editors pick components from those two things.
+
+1. **Check what exists first.** Call `get_component_models` and
+   `get_content_models` on the instance in `.env.local` (`AGILITY_GUID`). Extend
+   or reuse a model before you create a near-duplicate.
+2. **Create the models in Agility.** Create the nested item content model first
+   (e.g. `ContactCard`), then the component model with a `LinkedContentNestedGrid`
+   field that points at it (e.g. `ContactCards`). Use PascalCase reference
+   names, a one-sentence `description` on each model, and help text on fields
+   whose format matters.
+3. **Write the component** in `src/components/agility-components/<kebab-name>/`
+   (`<Name>.tsx` plus an `index.ts` re-export), following the standards above.
+   Register it in `agility-components/index.ts` with the component model's
+   reference name.
+4. **Add a thumbnail.** Save it as `thumbnail.svg` in the component's folder, so
+   it's versioned with the code, then upload it to the component model.
+   - Style: a 720×540 wireframe of the layout, with no real text or images. Copy the
+     `<style>` block and colour classes from an existing thumbnail (e.g.
+     `contact-cards/thumbnail.svg`) so it matches the others and follows light/dark
+     mode: `f-ink` for headings, `f-text` for body lines, `f-panel s-line` for
+     cards, `f-media` for images, and `f-accent` for the one primary action or link.
+   - Upload: the model's **Properties** pane in the Agility app, under
+     **Thumbnail → Upload** (SVG, PNG or JPG, 256 KB max), then **Save**.
+     Alternatively, `POST /api/v1/instance/{guid}/model/{id}/thumbnail` (multipart
+     field `file`). The MCP server can't upload thumbnails.
+   - Verify: `get_component_models` shows a `thumbnail` URL for the model.
+5. **Add agent guidance** with `save_model_guidance` on the component model
+   *and* its item content model: `useWhen`, `avoidWhen` (the look-alike
+   component), `alternatives`, `placement`, `maxPerPage` and `fieldTips` for
+   anything the code depends on (required-in-practice fields, item counts,
+   formats). Write it from what the code actually does. See
+   [Make Your Content Model Agent-Friendly](https://agilitycms.com/docs/developers/agent-friendly-content-models).
+6. **Create a test page** named after the component (e.g. `/contact-cards`),
+   using `Main Template`, zone `main-content-zone`, hidden from the menu and
+   sitemap, with realistic sample content. Save to **Staging** and don't publish
+   unless asked.
+7. **Verify in the browser.** Run `npm run dev` (it serves Staging) and open
+   `/en-us/<page>`. Check the layout against the design and confirm there's no
+   `NoComponentFound` fallback. Run `npm run lint` and `npx tsc --noEmit`.
+8. **Document it.** Add the component to the list below. In the PR, record the
+   instance, the model IDs and the test page path.
+
 ### Available Agility Components
 
 - **RichTextArea** - Renders rich text content from CMS
